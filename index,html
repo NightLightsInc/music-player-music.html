@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music</title>
+<style>
+  :root {
+    --bg: #f6f7f4; --surface: #ffffff; --text: #1b2321; --muted: #5d6965;
+    --line: #d8ddd9; --accent: #1f6f5c; --accent-text: #ffffff; --error: #a3321f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141a18; --surface: #1d2523; --text: #e8eeeb; --muted: #9aa8a3;
+      --line: #33403c; --accent: #4fb89d; --accent-text: #0d1513; --error: #ff8b78;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+    font: 16px/1.5 Georgia, "Times New Roman", serif;
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  h2 { font-size: 1.25rem; margin: 28px 0 12px; }
+  form, .track {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 8px; padding: 16px;
+  }
+  label { display: block; font-size: .9rem; color: var(--muted); margin-bottom: 12px; }
+  input[type=text], input[type=file] {
+    display: block; width: 100%; margin-top: 4px; padding: 8px;
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  button {
+    font: inherit; padding: 10px 18px; border: 0; border-radius: 6px;
+    background: var(--accent); color: var(--accent-text); cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .hp { position: absolute; left: -9999px; }
+  #status { margin: 12px 0 0; min-height: 1.5em; }
+  #status.error { color: var(--error); }
+  .track { margin-bottom: 10px; }
+  .track strong { display: block; }
+  .track span { color: var(--muted); font-size: .85rem; }
+  audio { width: 100%; margin-top: 8px; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h2>Share a track</h2>
+  <form id="form">
+    <label>Track title
+      <input type="text" id="title" maxlength="100" required>
+    </label>
+    <label>Your name (optional)
+      <input type="text" id="uploader" maxlength="50">
+    </label>
+    <label>Audio file (MP3 or WAV, up to 25 MB)
+      <input type="file" id="file" accept=".mp3,.wav,audio/mpeg,audio/wav" required>
+    </label>
+    <input type="text" id="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <button type="submit" id="send">Upload track</button>
+    <p id="status" role="status"></p>
+  </form>
+
+  <h2>Listen</h2>
+  <div id="list"><p class="empty">Loading tracks…</p></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+  // ---- Fill these in from your Supabase project (Project Settings > API) ----
+  const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
+  const SUPABASE_ANON_KEY = "YOUR-ANON-PUBLIC-KEY";
+  // ---------------------------------------------------------------------------
+
+  const BUCKET = "music";
+  const MAX_BYTES = 25 * 1024 * 1024;
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  const $ = (id) => document.getElementById(id);
+  const status = (msg, isError) => {
+    $("status").textContent = msg;
+    $("status").className = isError ? "error" : "";
+  };
+
+  async function loadTracks() {
+    const list = $("list");
+    try {
+      const { data, error } = await db.from("tracks")
+        .select("title, uploader, path")
+        .eq("approved", true)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      if (!data.length) {
+        list.innerHTML = '<p class="empty">No tracks yet. Upload the first one.</p>';
+        return;
+      }
+      list.innerHTML = "";
+      for (const t of data) {
+        const url = db.storage.from(BUCKET).getPublicUrl(t.path).data.publicUrl;
+        const div = document.createElement("div");
+        div.className = "track";
+        const name = document.createElement("strong");
+        name.textContent = t.title;
+        const by = document.createElement("span");
+        by.textContent = t.uploader ? "by " + t.uploader : "";
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.preload = "none";
+        audio.src = url;
+        div.append(name, by, audio);
+        list.append(div);
+      }
+    } catch (e) {
+      list.innerHTML = '<p class="empty">Couldn’t load tracks. Please try again later.</p>';
+    }
+  }
+
+  $("form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if ($("website").value) return; // honeypot: bots fill this in
+    const file = $("file").files[0];
+    const title = $("title").value.trim();
+    if (!file || !title) return;
+
+    const ext = file.name.split(".").pop().toLowerCase();
+    if (!["mp3", "wav"].includes(ext)) {
+      return status("Choose an MP3 or WAV file.", true);
+    }
+    if (file.size > MAX_BYTES) {
+      return status("That file is over 25 MB. Choose a smaller one.", true);
+    }
+
+    $("send").disabled = true;
+    status("Uploading…");
+    try {
+      const path = crypto.randomUUID() + "." + ext;
+      const up = await db.storage.from(BUCKET).upload(path, file, {
+        contentType: ext === "mp3" ? "audio/mpeg" : "audio/wav",
+      });
+      if (up.error) throw up.error;
+
+      const ins = await db.from("tracks").insert({
+        title, uploader: $("uploader").value.trim() || null, path,
+      });
+      if (ins.error) throw ins.error;
+
+      $("form").reset();
+      status("Uploaded. Your track will appear once it’s approved.");
+    } catch (e) {
+      status("Upload failed. Check the file and try again.", true);
+    } finally {
+      $("send").disabled = false;
+    }
+  });
+
+  loadTracks();
+</script>
+</body>
+</html>
