@@ -73,8 +73,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
   // ---- Fill these in from your Supabase project (Project Settings > API) ----
-  const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
-  const SUPABASE_ANON_KEY = "YOUR-ANON-PUBLIC-KEY";
+  const SUPABASE_URL = "https://nhdoeakdatmnbyicjltw.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_d6OML0kx60PZvVC_P4hXjQ_gTsYhIHj";
   // ---------------------------------------------------------------------------
 
   const BUCKET = "music";
